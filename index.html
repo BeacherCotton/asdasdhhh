@@ -1,17 +1,119 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<title>菜鸟教程(runoob.com)</title>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>微信授权登录</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;display:flex;min-height:100dvh;align-items:center;justify-content:center;background:#f7f7f7}
+    .card{background:#fff;max-width:520px;width:92%;padding:28px 22px;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.08)}
+    h1{margin:0 0 10px;font-size:20px}
+    p{margin:6px 0 16px;opacity:.8}
+    .btn{display:block;width:100%;height:44px;line-height:44px;border-radius:24px;text-align:center;background:#07c160;color:#fff;text-decoration:none;font-weight:600;letter-spacing:.5px}
+    .btn:active{opacity:.9}
+    .sub{margin-top:10px;text-align:center;font-size:12px;opacity:.65}
+    .code{font-family:ui-monospace,Menlo,Consolas,monospace;background:#f0f0f0;border-radius:6px;padding:2px 6px}
+  </style>
 </head>
 <body>
+  <main class="card">
+    <h1>微信授权登录</h1>
+    <p>为更好地提供服务，需要获取您的基础信息。点下面的按钮继续。</p>
+    <a id="wxBtn" class="btn" href="javascript:;">微信授权登录</a>
+    <div class="sub" id="tip"></div>
+  </main>
 
-<h1>这是标题 1</h1>
-<h2>这是标题 2</h2>
-<h3>这是标题 3</h3>
-<h4>这是标题 4</h4>
-<h5>这是标题 5</h5>
-<h6>这是标题 6</h6>
+  <script>
+    // ======= 改这里（你的配置） =======
+    const APP_ID = 'wx_your_appid_here';
+    const REDIRECT_BASE = 'https://y.com'; // 例如 https://api.hcaiy.com
+    const DOWNLOAD_URL = 'https://.com/download'; // 非微信环境的落地页（可改/可留空）
+    // =================================
 
+    // 读取 ?query 或 #/…?query
+    function getAllParams() {
+      const s = new URLSearchParams(location.search.slice(1));
+      if (s.toString()) return s;
+      const h = location.hash || '';
+      if (h.includes('?')) return new URLSearchParams(h.slice(h.indexOf('?') + 1));
+      return new URLSearchParams();
+    }
+
+    // 统一参数：兼容 invite_code/ invote_code，最终透传 invote_code
+    function normalizedParams(raw) {
+      const p = new URLSearchParams(raw);
+      const invite = p.get('invote_code') || p.get('invite_code') || '';
+      if (invite && !p.get('invote_code')) p.set('invote_code', invite);
+      return p;
+    }
+
+    // 是否微信内
+    function isWeChat() { return /MicroMessenger/i.test(navigator.userAgent); }
+
+    // 构造回调地址（你的后端路由），并把业务参数带过去
+    function buildCallbackURL(params) {
+      // 你后端的回调形如：/api/OAuthLogin/oauthCallback
+      const u = new URL('/api/OAuthLogin/oauthCallback', REDIRECT_BASE);
+      // 透传业务参数：business_user_id, invote_code, fId, lId, type
+      const keys = ['business_user_id','invote_code','fId','lId','type'];
+      keys.forEach(k => { const v = params.get(k); if (v !== null && v !== '') u.searchParams.set(k, v); });
+      return u.toString();
+    }
+
+    // 选择 scope：两小时内用 snsapi_base，否则 snsapi_userinfo
+    function chooseScope() {
+      try {
+        const last = parseInt(localStorage.getItem('wx_login_time') || '0', 10);
+        const now = Date.now();
+        if (!last || (now - last) > 71 * 60 * 1000) {
+          localStorage.setItem('wx_login_time', String(now));
+          return 'snsapi_userinfo';
+        }
+      } catch (_) {}
+      return 'snsapi_base';
+    }
+
+    // 拼微信 OAuth URL
+    function buildWeChatOAuth(appid, redirectUri, scope) {
+      const enc = encodeURIComponent(redirectUri);
+      const state = 'wechat_mp__login__' + scope; // 自定义 state
+      return `https://open.weixin.qq.com/connect/oauth2/authorize?appid=${appid}&redirect_uri=${enc}&response_type=code&scope=${scope}&state=${state}#wechat_redirect`;
+    }
+
+    // 主流程
+    (function main() {
+      const raw = getAllParams();
+      const params = normalizedParams(raw);
+      const btn = document.getElementById('wxBtn');
+      const tip = document.getElementById('tip');
+
+      // 显示当前邀请码（可选）
+      const code = params.get('invote_code');
+      if (code) tip.innerHTML = '当前邀请码：<span class="code">' + code + '</span>';
+
+      btn.onclick = function () {
+        if (isWeChat()) {
+          const cb = buildCallbackURL(params);
+          const scope = chooseScope(); // snsapi_userinfo / snsapi_base
+          const oauthURL = buildWeChatOAuth(APP_ID, cb, scope);
+          // 不留历史记录
+          location.replace(oauthURL);
+        } else {
+          // 非微信内：跳转到下载/落地页，并透传参数（可选）
+          if (DOWNLOAD_URL) {
+            const u = new URL(DOWNLOAD_URL);
+            // 透传业务参数，至少带上邀请码
+            ['business_user_id','invote_code','fId','lId','type'].forEach(k => {
+              const v = params.get(k); if (v) u.searchParams.set(k, v);
+            });
+            location.href = u.toString();
+          } else {
+            alert('请在微信内打开完成授权');
+          }
+        }
+      };
+    })();
+  </script>
 </body>
 </html>
